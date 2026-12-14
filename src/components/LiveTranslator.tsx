@@ -195,13 +195,7 @@ export default function LiveTranslator() {
   const cost = (seconds / 60) * USD_PER_MINUTE;
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-8 sm:px-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">실시간 음성 번역</h1>
-        <p className="text-sm text-neutral-500">
-          말하면 바로 번역된 목소리와 자막이 나옵니다. 70개 이상 언어를 자동으로 알아듣고 13개 언어로 번역합니다.
-        </p>
-      </header>
+    <div className="flex flex-col gap-6">
 
       {/* 설정 · 시작 */}
       <section className="flex flex-col gap-4 rounded-2xl border border-neutral-200 bg-white p-4 sm:flex-row sm:items-end sm:p-5 dark:border-neutral-800 dark:bg-neutral-900">
