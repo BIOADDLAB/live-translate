@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import MicTest, { LevelBar, useMicLevel } from "./MicTest";
 import { CLAUDE_PRICES, OUTPUT_LANGUAGES, type OutputLanguage, langOf } from "@/lib/languages";
 
 // 브라우저 음성 인식 (Chrome · Edge · Safari). TS 기본 타입에 없어 필요한 만큼만 적는다.
@@ -46,6 +47,7 @@ export default function ClaudeTranslator({ live = false }: { live?: boolean }) {
   const [usage, setUsage] = useState({ cost: 0, sentences: 0, model: "" });
   // 브라우저 지원 여부 (서버 렌더에서는 지원한다고 보고, 브라우저에서 실제 값을 읽는다)
   const supported = useSyncExternalStore(noopSubscribe, () => getRecognition() !== null, () => true);
+  const mic = useMicLevel(running);
 
   const recRef = useRef<Recognition | null>(null);
   const runningRef = useRef(false);
@@ -305,6 +307,7 @@ export default function ClaudeTranslator({ live = false }: { live?: boolean }) {
             className="mt-2 w-full rounded-lg border border-neutral-300 bg-transparent p-3 text-sm dark:border-neutral-700"
           />
         </details>
+        {!running && <MicTest lang={langOf(source).speech} disabled={!supported} />}
       </section>
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-neutral-600 dark:text-neutral-400">
@@ -312,6 +315,7 @@ export default function ClaudeTranslator({ live = false }: { live?: boolean }) {
           <span className={`size-2.5 rounded-full ${running ? "animate-pulse bg-red-500" : "bg-neutral-400"}`} aria-hidden />
           {running ? "듣는 중" : "대기"}
         </span>
+        {running && <LevelBar level={mic.level} />}
         <span>
           번역 {usage.sentences}건 · 비용 ${usage.cost.toFixed(4)}
           {usage.model && ` (${usage.model})`}
@@ -330,9 +334,9 @@ export default function ClaudeTranslator({ live = false }: { live?: boolean }) {
         </button>
       </div>
 
-      {error && (
+      {(error || mic.error) && (
         <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
-          {error}
+          {error || mic.error}
         </p>
       )}
 
