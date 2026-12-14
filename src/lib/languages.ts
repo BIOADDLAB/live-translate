@@ -22,10 +22,3 @@ export const isOutputLanguage = (v: unknown): v is OutputLanguage =>
   typeof v === "string" && OUTPUT_LANGUAGES.some((l) => l.code === v);
 
 export const langOf = (code: OutputLanguage) => OUTPUT_LANGUAGES.find((l) => l.code === code)!;
-
-// Claude 공식 가격 (100만 토큰당 입력 / 출력 USD)
-export const CLAUDE_PRICES: Record<string, [number, number]> = {
-  "claude-opus-5-5": [4, 20],
-  "claude-sonnet-5-5": [2, 10],
-  "claude-haiku-5-5": [0.1, 0.5],
-};

@@ -80,12 +80,7 @@ export async function POST(request: Request) {
         }
         const final = await s.finalMessage();
         if (final.stop_reason === "refusal") send(controller, { t: "error", v: "이 문장은 번역하지 못했습니다." });
-        send(controller, {
-          t: "done",
-          model: final.model,
-          input: final.usage.input_tokens,
-          output: final.usage.output_tokens,
-        });
+        send(controller, { t: "done" });
       } catch (e) {
         console.error("[translate]", e);
         let message = "번역 중 오류가 발생했습니다.";

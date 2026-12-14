@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import MicTest, { LevelBar, useMicLevel } from "./MicTest";
-import { CLAUDE_PRICES, OUTPUT_LANGUAGES, type OutputLanguage, langOf } from "@/lib/languages";
+import { OUTPUT_LANGUAGES, type OutputLanguage, langOf } from "@/lib/languages";
 
 // 브라우저 음성 인식 (Chrome · Edge · Safari). TS 기본 타입에 없어 필요한 만큼만 적는다.
 type RecognitionResult = { isFinal: boolean; 0: { transcript: string } };
@@ -44,10 +44,27 @@ export default function ClaudeTranslator({ live = false }: { live?: boolean }) {
   const [interim, setInterim] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [error, setError] = useState("");
-  const [usage, setUsage] = useState({ cost: 0, sentences: 0, model: "" });
   // 브라우저 지원 여부 (서버 렌더에서는 지원한다고 보고, 브라우저에서 실제 값을 읽는다)
   const supported = useSyncExternalStore(noopSubscribe, () => getRecognition() !== null, () => true);
   const mic = useMicLevel(running);
+
+  // 태블릿에 켜 두고 쓰므로, 번역 중에는 화면이 꺼지지 않게 한다
+  useEffect(() => {
+    if (!running || !("wakeLock" in navigator)) return;
+    let lock: { release: () => Promise<void> } | null = null;
+    const req = () =>
+      (navigator as unknown as { wakeLock: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } }).wakeLock
+        .request("screen")
+        .then((l) => (lock = l))
+        .catch(() => {});
+    void req();
+    const onVisible = () => document.visibilityState === "visible" && void req();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      void lock?.release();
+    };
+  }, [running]);
 
   const recRef = useRef<Recognition | null>(null);
   const runningRef = useRef(false);
@@ -141,17 +158,13 @@ export default function ClaudeTranslator({ live = false }: { live?: boolean }) {
         buf += decoder.decode(value, { stream: true });
         let nl;
         while ((nl = buf.indexOf("\n")) >= 0) {
-          const msg = JSON.parse(buf.slice(0, nl)) as { t: string; v?: string; model?: string; input?: number; output?: number };
+          const msg = JSON.parse(buf.slice(0, nl)) as { t: string; v?: string };
           buf = buf.slice(nl + 1);
           if (msg.t === "delta" && msg.v) {
             out += msg.v;
             patch(id, { tr: out });
           } else if (msg.t === "error") {
             throw new Error(msg.v);
-          } else if (msg.t === "done") {
-            const [pin, pout] = CLAUDE_PRICES[msg.model ?? ""] ?? [0, 0];
-            const cost = ((msg.input ?? 0) * pin + (msg.output ?? 0) * pout) / 1e6;
-            setUsage((u) => ({ cost: u.cost + cost, sentences: u.sentences + 1, model: msg.model ?? u.model }));
           }
         }
       }
@@ -231,23 +244,10 @@ export default function ClaudeTranslator({ live = false }: { live?: boolean }) {
     recRef.current = null;
   }
 
-  function download() {
-    const text = [
-      `실시간 번역 기록 (${new Date().toLocaleString("ko-KR")}) · ${langOf(source).label} → ${langOf(target).label} · Claude`,
-      "",
-      ...lines.map((l) => `${l.src}\n→ ${l.tr}\n`),
-    ].join("\n");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-    a.download = `live-translate-claude-${Date.now()}.txt`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  }
-
   const select = "h-11 rounded-lg border border-neutral-300 bg-transparent px-3 text-base dark:border-neutral-700";
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-1 flex-col gap-6">
       {!supported && (
         <p role="alert" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200">
           이 브라우저는 음성 인식을 지원하지 않습니다. Chrome 또는 Edge에서 열어 주세요.
@@ -292,7 +292,7 @@ export default function ClaudeTranslator({ live = false }: { live?: boolean }) {
             type="button"
             onClick={running ? stop : start}
             disabled={!supported}
-            className={`h-11 min-w-36 rounded-lg px-5 text-base font-semibold text-white transition-colors disabled:opacity-50 ${running ? "bg-red-600 hover:bg-red-700" : "bg-[#c96442] hover:bg-[#b5573a]"}`}
+            className={`h-14 min-w-40 rounded-xl px-6 text-lg font-bold text-white sm:h-11 sm:text-base transition-colors disabled:opacity-50 ${running ? "bg-red-600 hover:bg-red-700" : "bg-[#c96442] hover:bg-[#b5573a]"}`}
           >
             {running ? "번역 중지" : "번역 시작"}
           </button>
@@ -316,22 +316,15 @@ export default function ClaudeTranslator({ live = false }: { live?: boolean }) {
           {running ? "듣는 중" : "대기"}
         </span>
         {running && <LevelBar level={mic.level} />}
-        <span>
-          번역 {usage.sentences}건 · 비용 ${usage.cost.toFixed(4)}
-          {usage.model && ` (${usage.model})`}
-        </span>
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={speak} onChange={(e) => setSpeak(e.target.checked)} />
           번역 읽어 주기
         </label>
-        <button
-          type="button"
-          onClick={download}
-          disabled={lines.length === 0}
-          className="ml-auto rounded-md border border-neutral-300 px-3 py-1.5 disabled:opacity-40 dark:border-neutral-700"
-        >
-          기록 저장 (.txt)
-        </button>
+        {lines.length > 0 && !running && (
+          <button type="button" onClick={() => setLines([])} className="ml-auto rounded-md px-3 py-1.5 text-neutral-500">
+            화면 비우기
+          </button>
+        )}
       </div>
 
       {(error || mic.error) && (
@@ -351,26 +344,26 @@ function Transcript({ live, lines, interim, sourceLabel, targetLabel }: { live: 
     ref.current?.scrollTo({ top: ref.current.scrollHeight });
   }, [lines, interim]);
   return (
-    <section className="flex min-h-80 flex-col rounded-2xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
+    <section className="flex min-h-[50vh] flex-1 flex-col rounded-2xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
       <h2 className="flex justify-between border-b border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800">
         <span>
           {sourceLabel} → {targetLabel}
         </span>
         <span className="font-normal text-neutral-400">{live ? "Claude 동시통역" : "Claude 문장 번역"}</span>
       </h2>
-      <div ref={ref} className="max-h-[60vh] flex-1 space-y-4 overflow-y-auto px-4 py-4" aria-live="polite">
+      <div ref={ref} className="h-0 min-h-full flex-1 space-y-5 overflow-y-auto px-5 py-5" aria-live="polite">
         {lines.length === 0 && !interim && <p className="text-sm text-neutral-400">{live ? "「번역 시작」을 누르고 말씀하세요. 말하는 중에 구절마다 바로 번역됩니다." : "「번역 시작」을 누르고 말씀하세요. 문장이 끝날 때마다 번역됩니다."}</p>}
         {lines.map((l) => (
           <div key={l.id} className="grid gap-1 md:grid-cols-2 md:gap-6">
-            <p className="leading-relaxed text-neutral-500 dark:text-neutral-400">{l.src}</p>
+            <p className="text-lg leading-relaxed text-neutral-500 dark:text-neutral-400">{l.src}</p>
             <p
-              className={`text-lg leading-relaxed font-medium ${l.state === "error" ? "text-red-600" : ""} ${l.state === "pending" && !l.tr ? "text-neutral-300" : ""}`}
+              className={`text-2xl leading-snug font-semibold ${l.state === "error" ? "text-red-600" : ""} ${l.state === "pending" && !l.tr ? "text-neutral-300" : ""}`}
             >
               {l.tr || "번역 중…"}
             </p>
           </div>
         ))}
-        {interim && <p className="leading-relaxed text-neutral-400 italic">{interim}…</p>}
+        {interim && <p className="text-lg leading-relaxed text-neutral-400 italic">{interim}…</p>}
       </div>
     </section>
   );
