@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import MicTest, { LevelBar, useMicLevel } from "./MicTest";
+import { LevelBar, useMicLevel } from "./MicTest";
 import { OUTPUT_LANGUAGES, type OutputLanguage, langOf } from "@/lib/languages";
 
 // 브라우저 음성 인식 (Chrome · Edge · Safari). TS 기본 타입에 없어 필요한 만큼만 적는다.
@@ -38,8 +38,8 @@ const BOUNDARY = /[,.?!。、，？！]\s*$/;
 export default function ClaudeTranslator({ live = false }: { live?: boolean }) {
   const [source, setSource] = useState<OutputLanguage>("ko");
   const [target, setTarget] = useState<OutputLanguage>("en");
-  const [glossary, setGlossary] = useState("");
-  const [speak, setSpeak] = useState(true);
+  const glossary = "";
+  const speak = true; // 번역은 항상 읽어 준다
   const [running, setRunning] = useState(false);
   const [interim, setInterim] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
@@ -297,17 +297,6 @@ export default function ClaudeTranslator({ live = false }: { live?: boolean }) {
             {running ? "번역 중지" : "번역 시작"}
           </button>
         </div>
-        <details className="text-sm">
-          <summary className="cursor-pointer font-medium text-neutral-600 dark:text-neutral-400">용어집 (선택) · 이름 · 전문용어를 정확하게</summary>
-          <textarea
-            value={glossary}
-            onChange={(e) => setGlossary(e.target.value)}
-            rows={3}
-            placeholder={"한 줄에 하나씩: 원문 = 번역\n예) 티아모365의원 = TIAMO365 Clinic\n예) 도수치료 = manual therapy"}
-            className="mt-2 w-full rounded-lg border border-neutral-300 bg-transparent p-3 text-sm dark:border-neutral-700"
-          />
-        </details>
-        {!running && <MicTest lang={langOf(source).speech} disabled={!supported} />}
       </section>
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-neutral-600 dark:text-neutral-400">
@@ -316,10 +305,6 @@ export default function ClaudeTranslator({ live = false }: { live?: boolean }) {
           {running ? "듣는 중" : "대기"}
         </span>
         {running && <LevelBar level={mic.level} />}
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={speak} onChange={(e) => setSpeak(e.target.checked)} />
-          번역 읽어 주기
-        </label>
         {lines.length > 0 && !running && (
           <button type="button" onClick={() => setLines([])} className="ml-auto rounded-md px-3 py-1.5 text-neutral-500">
             화면 비우기
@@ -349,7 +334,6 @@ function Transcript({ live, lines, interim, sourceLabel, targetLabel }: { live: 
         <span>
           {sourceLabel} → {targetLabel}
         </span>
-        <span className="font-normal text-neutral-400">{live ? "Claude 동시통역" : "Claude 문장 번역"}</span>
       </h2>
       <div ref={ref} className="h-0 min-h-full flex-1 space-y-5 overflow-y-auto px-5 py-5" aria-live="polite">
         {lines.length === 0 && !interim && <p className="text-sm text-neutral-400">{live ? "「번역 시작」을 누르고 말씀하세요. 말하는 중에 구절마다 바로 번역됩니다." : "「번역 시작」을 누르고 말씀하세요. 문장이 끝날 때마다 번역됩니다."}</p>}

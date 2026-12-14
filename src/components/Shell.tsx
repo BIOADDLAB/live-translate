@@ -5,8 +5,8 @@ import { useState } from "react";
 import ClaudeTranslator from "./ClaudeTranslator";
 
 const MODES = [
-  { id: "live", label: "실시간 동시통역", desc: "말하는 중에 구절마다 바로 번역하고 읽어 줍니다 · 빠름 (Claude Haiku 5.5)" },
-  { id: "sentence", label: "문장 번역", desc: "문장이 끝날 때마다 번역합니다 · 정확도 우선 (Claude Opus 5.5)" },
+  { id: "live", label: "실시간 동시통역", desc: "말하는 중에 구절마다 바로 번역하고 읽어 줍니다" },
+  { id: "sentence", label: "문장 번역", desc: "문장이 끝날 때마다 번역합니다" },
 ] as const;
 
 export default function Shell() {
