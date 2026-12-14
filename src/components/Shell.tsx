@@ -3,15 +3,14 @@
 import { useState } from "react";
 
 import ClaudeTranslator from "./ClaudeTranslator";
-import LiveTranslator from "./LiveTranslator";
 
 const MODES = [
-  { id: "claude", label: "Claude 번역", desc: "문장 단위 번역 · 용어집 · 정확도 우선 (Claude API)" },
-  { id: "openai", label: "실시간 음성 통역", desc: "말하는 동안 바로 번역 음성 · 언어 자동 감지 (OpenAI)" },
+  { id: "live", label: "실시간 동시통역", desc: "말하는 중에 구절마다 바로 번역하고 읽어 줍니다 · 빠름 (Claude Haiku 5.5)" },
+  { id: "sentence", label: "문장 번역", desc: "문장이 끝날 때마다 번역합니다 · 정확도 우선 (Claude Opus 5.5)" },
 ] as const;
 
 export default function Shell() {
-  const [mode, setMode] = useState<(typeof MODES)[number]["id"]>("claude");
+  const [mode, setMode] = useState<(typeof MODES)[number]["id"]>("live");
   const current = MODES.find((m) => m.id === mode)!;
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-8 sm:px-6">
@@ -36,7 +35,8 @@ export default function Shell() {
         </div>
         <p className="text-xs text-neutral-500">{current.desc}</p>
       </div>
-      {mode === "claude" ? <ClaudeTranslator /> : <LiveTranslator />}
+      {/* key 로 탭을 바꿀 때 상태를 새로 시작한다 */}
+      <ClaudeTranslator key={mode} live={mode === "live"} />
     </div>
   );
 }

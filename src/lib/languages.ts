@@ -1,5 +1,5 @@
-// 번역(출력) 언어 13개 - gpt-realtime-translate 가 지원하는 13개와 같게 맞춰 두 방식에서 같이 쓴다.
-// code: ISO 639-1 (OpenAI 세션) · speech: 브라우저 음성 인식/합성 언어 태그 · en: Claude 지시문용 영어 이름
+// 지원 언어 13개 (말하는 언어 · 번역 언어 공통)
+// code: ISO 639-1 · speech: 브라우저 음성 인식/합성 언어 태그 · en: Claude 지시문용 영어 이름
 export const OUTPUT_LANGUAGES = [
   { code: "ko", label: "한국어", speech: "ko-KR", en: "Korean" },
   { code: "en", label: "영어", speech: "en-US", en: "English" },
@@ -22,9 +22,6 @@ export const isOutputLanguage = (v: unknown): v is OutputLanguage =>
   typeof v === "string" && OUTPUT_LANGUAGES.some((l) => l.code === v);
 
 export const langOf = (code: OutputLanguage) => OUTPUT_LANGUAGES.find((l) => l.code === code)!;
-
-// OpenAI 가격표(developers.openai.com/api/docs/pricing) 기준 gpt-realtime-translate 예상 비용
-export const USD_PER_MINUTE = 0.034;
 
 // Claude 공식 가격 (100만 토큰당 입력 / 출력 USD)
 export const CLAUDE_PRICES: Record<string, [number, number]> = {

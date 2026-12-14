@@ -4,8 +4,12 @@ import { OUTPUT_LANGUAGES, isOutputLanguage } from "@/lib/languages";
 
 export const runtime = "nodejs";
 
-// 기본은 Claude Opus 5.5. 비용을 낮추려면 .env.local 에 CLAUDE_MODEL=claude-haiku-5-5 등으로 바꾼다.
+// 문장 번역: 정확도 위주로 Claude Opus 5.5 (CLAUDE_MODEL 로 변경)
+// 동시통역: 속도가 중요해 Claude Haiku 5.5 (CLAUDE_LIVE_MODEL 로 변경)
 const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
+const LIVE_MODEL = process.env.CLAUDE_LIVE_MODEL || "claude-haiku-5-5";
+// 서버 측 거절 fallback 을 지원하는 모델 (Haiku 5.5 는 지원하지 않는다)
+const FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1"]);
 
 // 고정된 지시문 (요청마다 바뀌는 내용은 user 메시지에 둔다)
 const SYSTEM = `You are a professional real-time interpreter.
@@ -16,9 +20,17 @@ You receive one spoken sentence (from speech recognition, so it may contain reco
 - If a glossary is given, always use its terms.
 - Keep names, numbers and units accurate. If the sentence is already in the target language, output it unchanged.`;
 
+// 동시통역: 말하는 도중의 짧은 구절이 들어온다
+const LIVE_SYSTEM = `You are a simultaneous interpreter. Speech arrives in short fragments while the speaker is still talking (from speech recognition, so expect missing punctuation and recognition errors).
+Translate ONLY the new fragment into the requested target language so that it continues naturally after the translation already spoken.
+- Output only the translation of the new fragment: no quotes, notes, or repeats of earlier fragments.
+- The fragment may be an incomplete sentence; translate it as a natural spoken chunk without inventing the rest.
+- Keep it short and easy to listen to. If a glossary is given, always use its terms.
+- If the fragment is only a filler sound (um, uh, 음, 어), output nothing.`;
+
 const client = new Anthropic(); // ANTHROPIC_API_KEY (또는 ant auth login 프로필)을 자동으로 읽는다
 
-type Body = { text?: unknown; target?: unknown; context?: unknown; glossary?: unknown };
+type Body = { text?: unknown; target?: unknown; context?: unknown; glossary?: unknown; mode?: unknown; previousTranslation?: unknown };
 
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as Body;
@@ -28,12 +40,16 @@ export async function POST(request: Request) {
   const targetName = OUTPUT_LANGUAGES.find((l) => l.code === body.target)!.en;
   const context = Array.isArray(body.context) ? body.context.filter((c) => typeof c === "string").slice(-4) : [];
   const glossary = typeof body.glossary === "string" ? body.glossary.trim().slice(0, 2000) : "";
+  const live = body.mode === "live";
+  const model = live ? LIVE_MODEL : MODEL;
+  const previousTranslation = live && typeof body.previousTranslation === "string" ? body.previousTranslation.slice(-600) : "";
 
   const userContent = [
     `Target language: ${targetName}`,
     glossary && `Glossary (source = target):\n${glossary}`,
-    context.length > 0 && `Previous sentences (context only):\n${context.join("\n")}`,
-    `New sentence to translate:\n${text}`,
+    context.length > 0 && `${live ? "Previous fragments" : "Previous sentences"} (context only):\n${context.join("\n")}`,
+    previousTranslation && `Translation already spoken:\n${previousTranslation}`,
+    `${live ? "New fragment" : "New sentence"} to translate:\n${text}`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -46,15 +62,15 @@ export async function POST(request: Request) {
   const stream = new ReadableStream({
     async start(controller) {
       try {
+        const fallback = FALLBACK_MODELS.has(model);
         const s = client.beta.messages.stream({
-          model: MODEL,
+          model,
           max_tokens: 2000,
-          // 실시간 통역이라 생각은 최소로 (Opus 5.5 는 thinking 을 끌 수 없어 effort 로 조절)
+          // 실시간 통역이라 생각은 최소로 (최신 모델은 thinking 을 끌 수 없어 effort 로 조절)
           output_config: { effort: "low" },
-          // 거절(refusal) 시 서버가 다른 모델로 자동 재시도
-          betas: ["server-side-fallback-2026-07-01"],
-          fallbacks: "default",
-          system: SYSTEM,
+          // 거절(refusal) 시 서버가 다른 모델로 자동 재시도 (지원 모델만)
+          ...(fallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+          system: live ? LIVE_SYSTEM : SYSTEM,
           messages: [{ role: "user", content: userContent }],
         });
         for await (const event of s) {

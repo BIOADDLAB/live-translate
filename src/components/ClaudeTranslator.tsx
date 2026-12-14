@@ -29,7 +29,12 @@ type Line = { id: number; src: string; tr: string; state: "pending" | "done" | "
 
 const noopSubscribe = () => () => {};
 
-export default function ClaudeTranslator() {
+// 동시통역(live): 말하는 중간 결과를 구절 단위로 끊어 바로 번역한다
+const PAUSE_MS = 650; // 이만큼 중간 결과가 그대로면 지금까지를 한 구절로 보낸다
+const NO_SPACE = new Set<OutputLanguage>(["ja", "zh"]); // 띄어쓰기 없는 언어
+const BOUNDARY = /[,.?!。、，？！]\s*$/;
+
+export default function ClaudeTranslator({ live = false }: { live?: boolean }) {
   const [source, setSource] = useState<OutputLanguage>("ko");
   const [target, setTarget] = useState<OutputLanguage>("en");
   const [glossary, setGlossary] = useState("");
@@ -46,6 +51,13 @@ export default function ClaudeTranslator() {
   const runningRef = useRef(false);
   const seq = useRef(0);
   const linesRef = useRef<Line[]>([]);
+  // 동시통역: 현재 말하고 있는 문장(중간 결과)과 이미 보낸 글자 수
+  const uttRef = useRef("");
+  const sentRef = useRef(0);
+  const pauseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 번역은 동시에 오가므로, 읽어 주기는 문장 순서대로
+  const doneTexts = useRef(new Map<number, string>());
+  const nextSpeak = useRef(1);
   useEffect(() => {
     linesRef.current = lines;
   }, [lines]);
@@ -64,18 +76,54 @@ export default function ClaudeTranslator() {
     if (!speak || !text || typeof speechSynthesis === "undefined") return;
     const u = new SpeechSynthesisUtterance(text);
     u.lang = langOf(target).speech;
+    if (live) u.rate = 1.12;
     const voice = speechSynthesis.getVoices().find((v) => v.lang.replace("_", "-").startsWith(u.lang.slice(0, 2)));
     if (voice) u.voice = voice;
     speechSynthesis.speak(u);
   }
 
+  // 순서대로 읽어 주기: id 1, 2, 3 … 차례가 된 번역부터 읽는다
+  function finish(id: number, text: string) {
+    doneTexts.current.set(id, text);
+    while (doneTexts.current.has(nextSpeak.current)) {
+      speakOut(doneTexts.current.get(nextSpeak.current) ?? "");
+      doneTexts.current.delete(nextSpeak.current);
+      nextSpeak.current++;
+    }
+  }
+
+  function commit(text: string) {
+    const t = text.trim();
+    if (!t) return;
+    const id = ++seq.current;
+    setLines((prev) => [...prev, { id, src: t, tr: "", state: "pending" }]);
+    void translate(id, t);
+  }
+
+  // 동시통역: 아직 안 보낸 부분에서 단어 경계까지 잘라 한 구절로 보낸다
+  function flushPartial(force = false) {
+    const text = uttRef.current;
+    const rest = text.slice(sentRef.current);
+    if (!rest.trim()) return;
+    let cut = rest.length;
+    if (!force && !BOUNDARY.test(rest) && !NO_SPACE.has(source)) {
+      const sp = rest.trimEnd().lastIndexOf(" ");
+      if (sp <= 0) return; // 단어 하나뿐이면 더 기다린다
+      cut = sp; // 마지막 단어는 아직 바뀔 수 있어 남긴다
+    }
+    commit(rest.slice(0, cut));
+    sentRef.current += cut;
+  }
+
   async function translate(id: number, text: string) {
-    const context = linesRef.current.filter((l) => l.id < id).slice(-4).map((l) => l.src);
+    const prev = linesRef.current.filter((l) => l.id < id).slice(live ? -6 : -4);
+    const context = prev.map((l) => l.src);
+    const previousTranslation = live ? prev.map((l) => l.tr).filter(Boolean).join(" ") : "";
     try {
       const res = await fetch("/api/translate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, target, context, glossary }),
+        body: JSON.stringify({ text, target, context, glossary, mode: live ? "live" : "sentence", previousTranslation }),
       });
       if (!res.ok || !res.body) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -106,9 +154,10 @@ export default function ClaudeTranslator() {
         }
       }
       patch(id, { state: "done" });
-      speakOut(out.trim());
+      finish(id, out.trim());
     } catch (e) {
       patch(id, { state: "error", tr: e instanceof Error ? e.message : "번역하지 못했습니다." });
+      finish(id, "");
     }
   }
 
@@ -127,12 +176,26 @@ export default function ClaudeTranslator() {
         const t = r[0].transcript.trim();
         if (!t) continue;
         if (r.isFinal) {
-          const id = ++seq.current;
-          setLines((prev) => [...prev, { id, src: t, tr: "", state: "pending" }]);
-          void translate(id, t);
+          if (live) {
+            // 문장이 끝나면 아직 안 보낸 나머지를 보낸다
+            uttRef.current = t;
+            flushPartial(true);
+            uttRef.current = "";
+            sentRef.current = 0;
+          } else commit(t);
         } else partial += t + " ";
       }
-      setInterim(partial.trim());
+      partial = partial.trim();
+      if (live) {
+        uttRef.current = partial;
+        if (sentRef.current > partial.length) sentRef.current = partial.length; // 인식이 앞부분을 고친 경우
+        if (pauseTimer.current) clearTimeout(pauseTimer.current);
+        if (partial) {
+          if (BOUNDARY.test(partial.slice(sentRef.current))) flushPartial();
+          pauseTimer.current = setTimeout(() => flushPartial(), PAUSE_MS);
+        }
+        setInterim(partial.slice(sentRef.current));
+      } else setInterim(partial);
     };
     rec.onerror = (e) => {
       if (e.error === "not-allowed") setError("마이크 권한이 필요합니다. 주소창의 마이크 아이콘에서 허용해 주세요.");
@@ -155,6 +218,10 @@ export default function ClaudeTranslator() {
   }
 
   function stop() {
+    if (pauseTimer.current) clearTimeout(pauseTimer.current);
+    if (live) flushPartial(true);
+    uttRef.current = "";
+    sentRef.current = 0;
     runningRef.current = false;
     setRunning(false);
     setInterim("");
@@ -246,7 +313,7 @@ export default function ClaudeTranslator() {
           {running ? "듣는 중" : "대기"}
         </span>
         <span>
-          번역 {usage.sentences}문장 · 비용 ${usage.cost.toFixed(4)}
+          번역 {usage.sentences}건 · 비용 ${usage.cost.toFixed(4)}
           {usage.model && ` (${usage.model})`}
         </span>
         <label className="flex items-center gap-2">
@@ -269,12 +336,12 @@ export default function ClaudeTranslator() {
         </p>
       )}
 
-      <Transcript lines={lines} interim={interim} sourceLabel={langOf(source).label} targetLabel={langOf(target).label} />
+      <Transcript live={live} lines={lines} interim={interim} sourceLabel={langOf(source).label} targetLabel={langOf(target).label} />
     </div>
   );
 }
 
-function Transcript({ lines, interim, sourceLabel, targetLabel }: { lines: Line[]; interim: string; sourceLabel: string; targetLabel: string }) {
+function Transcript({ live, lines, interim, sourceLabel, targetLabel }: { live: boolean; lines: Line[]; interim: string; sourceLabel: string; targetLabel: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.scrollTo({ top: ref.current.scrollHeight });
@@ -285,10 +352,10 @@ function Transcript({ lines, interim, sourceLabel, targetLabel }: { lines: Line[
         <span>
           {sourceLabel} → {targetLabel}
         </span>
-        <span className="font-normal text-neutral-400">Claude 번역</span>
+        <span className="font-normal text-neutral-400">{live ? "Claude 동시통역" : "Claude 문장 번역"}</span>
       </h2>
       <div ref={ref} className="max-h-[60vh] flex-1 space-y-4 overflow-y-auto px-4 py-4" aria-live="polite">
-        {lines.length === 0 && !interim && <p className="text-sm text-neutral-400">「번역 시작」을 누르고 말씀하세요. 문장이 끝날 때마다 번역됩니다.</p>}
+        {lines.length === 0 && !interim && <p className="text-sm text-neutral-400">{live ? "「번역 시작」을 누르고 말씀하세요. 말하는 중에 구절마다 바로 번역됩니다." : "「번역 시작」을 누르고 말씀하세요. 문장이 끝날 때마다 번역됩니다."}</p>}
         {lines.map((l) => (
           <div key={l.id} className="grid gap-1 md:grid-cols-2 md:gap-6">
             <p className="leading-relaxed text-neutral-500 dark:text-neutral-400">{l.src}</p>
