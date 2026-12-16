@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState, useSyncExternalStore } from "react";
 
 import ClaudeTranslator, { DESKTOP, getDevice, getRecognition, noopSubscribe } from "./ClaudeTranslator";
@@ -25,9 +26,14 @@ export default function Shell() {
   return (
     <div className="mx-auto flex w-full max-w-[1480px] flex-1 flex-col gap-5 px-4 py-6 sm:px-8 sm:py-8 lg:h-dvh">
       <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-        <div>
-          <p className="font-display text-[13px] tracking-[0.42em] text-accent">LIVE INTERPRETER</p>
-          <h1 className="mt-1 text-[26px] font-light tracking-[-0.02em] sm:text-[30px]">실시간 음성 통역</h1>
+        <div className="flex items-center gap-5">
+          {/* 위아르여성의원 로고 */}
+          <Image src="/weare-logo.png" alt="위아르여성의원 WEARÉ" width={240} height={58} priority className="h-9 w-auto sm:h-11" />
+          <span className="h-10 w-px bg-line-strong" aria-hidden />
+          <div>
+            <p className="font-display text-[11px] tracking-[0.3em] whitespace-nowrap text-accent sm:text-[12px] sm:tracking-[0.42em]">LIVE INTERPRETER</p>
+            <h1 className="text-[20px] font-light tracking-[-0.02em] sm:text-[24px]">실시간 음성 통역</h1>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
