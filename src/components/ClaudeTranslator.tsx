@@ -62,10 +62,10 @@ type PanelProps = {
   onActive: (id: string | null) => void;
 };
 
-/** 대화 한쪽: source 로 말하면 target 으로 번역해 원문 | 번역 2열로 보여 주고 읽어 준다 */
+/** 대화 한쪽: source 로 말하면 target 으로 번역해 원문 | 번역 2열로 보여 준다 */
 export default function ClaudeTranslator({ id: panelId, live = false, source, target, activeId, onActive }: PanelProps) {
   const glossary = "";
-  const speak = true; // 번역은 항상 읽어 준다
+  const speak = false; // 번역 읽어 주기는 쓰지 않는다 (자막만 표시, 2026-12-16 요청)
   const [running, setRunning] = useState(false);
   const [interim, setInterim] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
@@ -276,7 +276,7 @@ export default function ClaudeTranslator({ id: panelId, live = false, source, ta
     if (!Ctor) return;
     setError("");
     // 아이폰은 버튼을 누른 순간에 한 번 소리를 내 둬야 이후 읽어 주기가 나온다
-    if (typeof speechSynthesis !== "undefined") {
+    if (speak && typeof speechSynthesis !== "undefined") {
       const unlock = new SpeechSynthesisUtterance(" ");
       unlock.volume = 0;
       speechSynthesis.speak(unlock);

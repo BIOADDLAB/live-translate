@@ -7,7 +7,7 @@ import ClaudeTranslator, { DESKTOP, getDevice, getRecognition, noopSubscribe } f
 import { OUTPUT_LANGUAGES, type OutputLanguage } from "@/lib/languages";
 
 const MODES = [
-  { id: "live", label: "실시간 동시통역", desc: "말하는 중에 구절마다 바로 번역하고 읽어 줍니다" },
+  { id: "live", label: "실시간 동시통역", desc: "말하는 중에 구절마다 바로 번역합니다" },
   { id: "sentence", label: "문장 번역", desc: "문장이 끝날 때마다 번역합니다" },
 ] as const;
 
