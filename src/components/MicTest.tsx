@@ -40,7 +40,7 @@ export function useMicLevel(active: boolean) {
         const name = e instanceof DOMException ? e.name : "";
         setError(
           name === "NotAllowedError"
-            ? "마이크 권한이 막혀 있습니다. 주소창 왼쪽 아이콘 → 마이크 → 허용으로 바꿔 주세요."
+            ? "마이크 권한이 없습니다. 마이크를 허용한 뒤 다시 시도해 주세요."
             : name === "NotFoundError"
               ? "연결된 마이크가 없습니다. 마이크(또는 이어폰)를 연결해 주세요."
               : "마이크를 열지 못했습니다.",

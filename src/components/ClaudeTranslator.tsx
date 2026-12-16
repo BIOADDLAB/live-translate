@@ -319,7 +319,7 @@ export default function ClaudeTranslator({ id: panelId, live = false, source, ta
     };
     rec.onerror = (e) => {
       if (e.error === "not-allowed")
-        setError(device.mobile ? "마이크 권한이 필요합니다. 휴대폰 설정에서 이 브라우저(Chrome · Safari)의 마이크를 허용한 뒤 새로고침해 주세요." : "마이크 권한이 필요합니다. 주소창의 마이크 아이콘에서 허용해 주세요.");
+        setError("마이크 권한이 없습니다. 마이크를 허용한 뒤 다시 시도해 주세요.");
       else if (e.error === "service-not-allowed")
         setError("음성 인식을 쓸 수 없습니다. 아이폰은 설정 → 일반 → 키보드 → 「받아쓰기」를 켜 주세요. 앱 안에서 열었다면 Safari · Chrome에서 열어 주세요.");
       else if (e.error === "audio-capture") setError("마이크를 쓸 수 없습니다. 다른 앱(통화 · 녹음)이 마이크를 쓰고 있지 않은지 확인해 주세요.");
