@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useState, useSyncExternalStore } from "react";
 
-import ClaudeTranslator, { DESKTOP, getDevice, getRecognition, noopSubscribe } from "./ClaudeTranslator";
+import ClaudeTranslator, { DESKTOP, getDevice, isSupported, noopSubscribe } from "./ClaudeTranslator";
 import { OUTPUT_LANGUAGES, type OutputLanguage } from "@/lib/languages";
 
 /** 두 사람이 마주 보고 쓰는 대화형 통역 — 왼쪽은 A 언어로 말하는 사람, 오른쪽은 B 언어로 말하는 사람 */
@@ -12,7 +12,7 @@ export default function Shell() {
   const [right, setRight] = useState<OutputLanguage>("ko");
   const [activeId, setActiveId] = useState<string | null>(null);
   const device = useSyncExternalStore(noopSubscribe, getDevice, () => DESKTOP);
-  const supported = useSyncExternalStore(noopSubscribe, () => getRecognition() !== null, () => true);
+  const supported = useSyncExternalStore(noopSubscribe, isSupported, () => true);
   const busy = activeId !== null;
 
   const select = "h-11 rounded-full border border-line bg-surface px-4 text-[15px] text-ink disabled:opacity-50";
@@ -80,7 +80,7 @@ export default function Shell() {
       )}
       {!supported && !device.inApp && (
         <p role="alert" className="rounded-2xl bg-cream px-5 py-4 text-sm text-ink">
-          이 브라우저는 음성 인식을 지원하지 않습니다. 안드로이드는 Chrome, 아이폰은 Safari, PC는 Chrome · Edge에서 열어 주세요.
+          이 브라우저에서는 마이크를 쓸 수 없습니다. 최신 Chrome · Safari · Edge에서 열어 주세요.
         </p>
       )}
 
@@ -89,7 +89,7 @@ export default function Shell() {
         <ClaudeTranslator key={`a-${left}-${right}`} id="a" source={left} target={right} activeId={activeId} onActive={setActiveId} />
         <ClaudeTranslator key={`b-${left}-${right}`} id="b" source={right} target={left} activeId={activeId} onActive={setActiveId} />
       </div>
-      <p className="text-center text-xs text-muted">말을 1초 멈추면 한 문장으로 번역됩니다. 마이크는 한쪽씩 사용합니다.</p>
+      <p className="text-center text-xs text-muted">문장이 끝날 때마다 자동으로 번역됩니다. 마이크는 한쪽씩 사용합니다.</p>
     </div>
   );
 }
