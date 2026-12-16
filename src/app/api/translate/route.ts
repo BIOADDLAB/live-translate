@@ -28,6 +28,9 @@ Translate ONLY the new fragment into the requested target language so that it co
 - Keep it short and easy to listen to. If a glossary is given, always use its terms.
 - If the fragment is only a filler sound (um, uh, 음, 어), output nothing.`;
 
+// 화면에 보이지 않는 문자 (BOM · 폭 없는 공백 · 제어 문자 등)
+const INVISIBLE = /[\p{Cf}\p{Cc}\p{Co}\p{Cs}]/gu;
+
 const client = new Anthropic(); // ANTHROPIC_API_KEY (또는 ant auth login 프로필)을 자동으로 읽는다
 
 type Body = { text?: unknown; target?: unknown; context?: unknown; glossary?: unknown; mode?: unknown; previousTranslation?: unknown };
@@ -63,23 +66,47 @@ export async function POST(request: Request) {
     async start(controller) {
       try {
         const fallback = FALLBACK_MODELS.has(model);
-        const s = client.beta.messages.stream({
-          model,
-          max_tokens: 2000,
-          // 실시간 통역이라 생각은 최소로 (최신 모델은 thinking 을 끌 수 없어 effort 로 조절)
-          output_config: { effort: "low" },
-          // 거절(refusal) 시 서버가 다른 모델로 자동 재시도 (지원 모델만)
-          ...(fallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
-          system: live ? LIVE_SYSTEM : SYSTEM,
-          messages: [{ role: "user", content: userContent }],
-        });
-        for await (const event of s) {
-          if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-            send(controller, { t: "delta", v: event.delta.text });
+        // 아주 짧은 문장에서 가끔 보이지 않는 문자(BOM 등)만 길게 나오는 경우가 있다 →
+        // 보이지 않는 문자는 걸러 내고, 그런 문자만 이어지면 끊고 한 번 다시 번역한다
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const s = client.beta.messages.stream({
+            model,
+            max_tokens: 2000,
+            // 실시간 통역이라 생각은 최소로 (최신 모델은 thinking 을 끌 수 없어 effort 로 조절)
+            output_config: { effort: (live ? "low" : "medium") as "low" | "medium" },
+            // 거절(refusal) 시 서버가 다른 모델로 자동 재시도 (지원 모델만)
+            ...(fallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+            system: live ? LIVE_SYSTEM : SYSTEM,
+            messages: [{ role: "user", content: userContent }],
+          });
+          let visible = 0;
+          let junk = 0;
+          let broken = false;
+          for await (const event of s) {
+            if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+              const raw = event.delta.text;
+              const clean = raw.replace(INVISIBLE, "");
+              junk = clean ? 0 : junk + raw.length;
+              if (clean) {
+                visible += clean.length;
+                send(controller, { t: "delta", v: clean });
+              }
+              if (junk > 8 && visible === 0) {
+                broken = true;
+                s.abort();
+                break;
+              }
+            }
           }
+          if (broken || visible === 0) {
+            if (attempt === 0 && !live) continue; // 한 번 다시
+            if (visible === 0 && !live) send(controller, { t: "error", v: "번역하지 못했습니다. 다시 말씀해 주세요." });
+            break;
+          }
+          const final = await s.finalMessage();
+          if (final.stop_reason === "refusal") send(controller, { t: "error", v: "이 문장은 번역하지 못했습니다." });
+          break;
         }
-        const final = await s.finalMessage();
-        if (final.stop_reason === "refusal") send(controller, { t: "error", v: "이 문장은 번역하지 못했습니다." });
         send(controller, { t: "done" });
       } catch (e) {
         console.error("[translate]", e);

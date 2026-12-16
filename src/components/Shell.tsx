@@ -89,7 +89,7 @@ export default function Shell() {
         <ClaudeTranslator key={`a-${left}-${right}`} id="a" source={left} target={right} activeId={activeId} onActive={setActiveId} />
         <ClaudeTranslator key={`b-${left}-${right}`} id="b" source={right} target={left} activeId={activeId} onActive={setActiveId} />
       </div>
-      <p className="text-center text-xs text-muted">말을 2초 멈추면 한 문장으로 번역됩니다. 마이크는 한쪽씩 사용합니다.</p>
+      <p className="text-center text-xs text-muted">말을 1초 멈추면 한 문장으로 번역됩니다. 마이크는 한쪽씩 사용합니다.</p>
     </div>
   );
 }

@@ -66,7 +66,20 @@ function collectFinals(results: ArrayLike<RecognitionResult>) {
   return { finals: finals.join(" "), interim };
 }
 
-const SILENCE_MS = 2000; // 이만큼 말이 없으면 한 문장으로 번역
+const SILENCE_MS = 1000; // 이만큼 말이 없으면 한 문장으로 번역
+
+// 띄어쓰기 · 문장부호를 뺀 글자 (인식기가 문장부호나 띄어쓰기를 나중에 고쳐도 같은 글로 본다)
+const norm = (s: string) => s.replace(/[\s.,!?。、，？！·…"'“”‘’]/g, "");
+/** 앞에서부터 「실제 글자」 count 개를 잘라 낸다 (이미 번역으로 보낸 부분 제거) */
+function dropChars(s: string, count: number) {
+  if (count <= 0) return s.trim();
+  let seen = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (norm(s[i])) seen++;
+    if (seen >= count) return s.slice(i + 1).trim();
+  }
+  return "";
+}
 
 type PanelProps = {
   id: string;
@@ -78,7 +91,7 @@ type PanelProps = {
 };
 
 /**
- * 대화 한쪽: 「말하기」를 누르고 말하면, 2초 동안 말이 없을 때 그때까지를 한 문장으로 보고
+ * 대화 한쪽: 「말하기」를 누르고 말하면, 1초 동안 말이 없을 때 그때까지를 한 문장으로 보고
  * 원문 | 번역 2열에 번역한다. 듣기는 계속 켜 둔다 (마이크를 껐다 켜지 않아 휴대폰의 딸깍 소리가 나지 않는다)
  */
 export default function ClaudeTranslator({ id: panelId, source, target, activeId, onActive }: PanelProps) {
@@ -95,8 +108,9 @@ export default function ClaudeTranslator({ id: panelId, source, target, activeId
   const recRef = useRef<Recognition | null>(null);
   const baseRef = useRef(""); // 이전에 「말하기」를 눌러 모아 둔 내용 (이어 말하기)
   // 한 번 켠 듣기 안에서 이미 번역으로 보낸 글자 수 (인식 결과는 처음부터 계속 쌓여 오므로 앞부분을 잘라 낸다)
-  const committedLen = useRef(0);
-  const sessionText = useRef(""); // 이번 듣기에서 확정된 전체 글
+  // 아이폰은 문장이 끝나도 확정하지 않고 중간 결과로 계속 이어 붙이므로, 확정 · 중간 결과를 합친 전체 글 기준으로 센다
+  const committedCount = useRef(0);
+  const sessionText = useRef(""); // 이번 듣기에서 인식된 전체 글 (확정 + 중간)
   const silenceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const waitCount = useRef(0);
   const draftRef = useRef("");
@@ -135,7 +149,7 @@ export default function ClaudeTranslator({ id: panelId, source, target, activeId
     if (!Ctor) return;
     setError("");
     baseRef.current = draftRef.current; // 이어서 말하면 앞에 말한 내용 뒤에 붙인다
-    committedLen.current = 0;
+    committedCount.current = 0;
     sessionText.current = "";
     const rec = new Ctor();
     rec.lang = langOf(source).speech;
@@ -143,11 +157,14 @@ export default function ClaudeTranslator({ id: panelId, source, target, activeId
     rec.interimResults = true;
     rec.onresult = (e) => {
       const { finals, interim: now } = collectFinals(e.results);
-      sessionText.current = finals;
-      const rest = finals.slice(committedLen.current).trim();
-      setDraftBoth([baseRef.current, rest].filter(Boolean).join(" "));
-      setInterimBoth(now);
-      // 말이 2초 동안 이어지지 않으면 한 문장으로 보고 번역한다 (듣기는 계속 켜 둔다)
+      const all = [finals, now].filter(Boolean).join(" ");
+      sessionText.current = all;
+      const doneRest = dropChars(finals, committedCount.current);
+      const allRest = dropChars(all, committedCount.current);
+      const nowRest = allRest.startsWith(doneRest) ? allRest.slice(doneRest.length).trim() : allRest;
+      setDraftBoth([baseRef.current, allRest.startsWith(doneRest) ? doneRest : ""].filter(Boolean).join(" "));
+      setInterimBoth(nowRest);
+      // 말이 1초 동안 이어지지 않으면 한 문장으로 보고 번역한다 (듣기는 계속 켜 둔다)
       if (silenceTimer.current) clearTimeout(silenceTimer.current);
       waitCount.current = 0;
       silenceTimer.current = setTimeout(onSilence, SILENCE_MS);
@@ -181,12 +198,12 @@ export default function ClaudeTranslator({ id: panelId, source, target, activeId
     recRef.current?.stop(); // 정리는 onend 에서
   }
 
-  // 침묵 2초: 아직 확정되지 않은 말(중간 결과)이 있으면 조금 더 기다렸다가 보낸다
+  // 침묵 1초: 아직 확정되지 않은 말(중간 결과)이 있으면 한 번만 조금 더 기다렸다가 보낸다
   function onSilence() {
     silenceTimer.current = null;
-    if (interimRef.current && waitCount.current < 2) {
+    if (interimRef.current && waitCount.current < 1) {
       waitCount.current++;
-      silenceTimer.current = setTimeout(onSilence, 800);
+      silenceTimer.current = setTimeout(onSilence, 400);
       return;
     }
     commit();
@@ -198,8 +215,8 @@ export default function ClaudeTranslator({ id: panelId, source, target, activeId
     silenceTimer.current = null;
     const pendingInterim = interimRef.current;
     const text = [draftRef.current, pendingInterim].filter(Boolean).join(" ").trim();
-    // 보낸 만큼은 다음 결과에서 잘라 낸다 (중간 결과는 나중에 확정돼 들어오므로 그 길이까지)
-    committedLen.current = sessionText.current.length + (pendingInterim ? pendingInterim.length + 1 : 0);
+    // 보낸 만큼은 다음 결과에서 잘라 낸다 → 다음 문장은 새로 시작
+    committedCount.current = norm(sessionText.current).length;
     setDraftBoth("");
     setInterimBoth("");
     baseRef.current = "";
@@ -210,7 +227,7 @@ export default function ClaudeTranslator({ id: panelId, source, target, activeId
   }
 
   function clearDraft() {
-    committedLen.current = sessionText.current.length + (interimRef.current ? interimRef.current.length + 1 : 0);
+    committedCount.current = norm(sessionText.current).length;
     setDraftBoth("");
     setInterimBoth("");
     baseRef.current = "";
@@ -294,7 +311,7 @@ export default function ClaudeTranslator({ id: panelId, source, target, activeId
               {interim && <span className="text-muted"> {interim}</span>}
             </>
           ) : (
-            <span className="text-muted">{listening ? "말씀하세요… 2초 동안 말이 없으면 번역됩니다." : "「말하기」를 누르고 말씀하세요. 말을 멈추면 자동으로 번역됩니다."}</span>
+            <span className="text-muted">{listening ? "말씀하세요… 말을 멈추면 바로 번역됩니다." : "「말하기」를 누르고 말씀하세요. 말을 멈추면 자동으로 번역됩니다."}</span>
           )}
         </div>
         <div className="mt-3 flex items-center gap-2">
