@@ -24,7 +24,7 @@ export type SttHandlers = {
 // AudioWorklet: 마이크 소리를 Int16 PCM 으로 바꿔 약 100ms 단위로 넘긴다
 const WORKLET = `
 class PcmCapture extends AudioWorkletProcessor {
-  constructor() { super(); this.buf = new Int16Array(Math.round(sampleRate / 10)); this.n = 0; this.sum = 0; }
+  constructor() { super(); this.size = Math.round(sampleRate / 10); this.buf = new Int16Array(this.size); this.n = 0; this.sum = 0; }
   process(inputs) {
     const ch = inputs[0] && inputs[0][0];
     if (!ch) return true;
@@ -32,9 +32,10 @@ class PcmCapture extends AudioWorkletProcessor {
       const s = Math.max(-1, Math.min(1, ch[i]));
       this.sum += s * s;
       this.buf[this.n++] = s < 0 ? s * 0x8000 : s * 0x7fff;
-      if (this.n === this.buf.length) {
+      if (this.n === this.size) {
+        // 버퍼를 넘기면(transfer) 원래 배열은 비워지므로 크기는 따로 기억해 둔 값으로 새로 만든다
         this.port.postMessage({ pcm: this.buf.buffer, rms: Math.sqrt(this.sum / this.n) }, [this.buf.buffer]);
-        this.buf = new Int16Array(this.buf.length); this.n = 0; this.sum = 0;
+        this.buf = new Int16Array(this.size); this.n = 0; this.sum = 0;
       }
     }
     return true;
