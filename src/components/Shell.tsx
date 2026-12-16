@@ -63,6 +63,16 @@ export default function Shell() {
               </option>
             ))}
           </select>
+          <button
+            type="button"
+            onClick={async () => {
+              await fetch("/api/login", { method: "DELETE" });
+              location.replace("/login");
+            }}
+            className="h-11 rounded-full px-3 text-sm text-muted hover:text-ink"
+          >
+            로그아웃
+          </button>
         </div>
       </header>
 
