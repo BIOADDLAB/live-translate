@@ -67,6 +67,12 @@ function collectFinals(results: ArrayLike<RecognitionResult>) {
 }
 
 const SILENCE_MS = 1000; // 이만큼 말이 없으면 한 문장으로 번역
+// 안드로이드는 인식 결과가 몰아서 늦게 오는 경우가 많아, 말하는 중인데도 1초가 비어 문장이 잘게 쪼개진다
+const SILENCE_MS_ANDROID = 1500;
+// 짧은 조각(몇 글자)이 나온 뒤 곧바로 말이 이어지면 앞 줄에 붙여서 다시 번역한다
+const MERGE_MS = 4000;
+const SHORT_CHARS = 10;
+const NO_SPACE_LANGS = new Set(["zh", "ja"]);
 
 // 띄어쓰기 · 문장부호를 뺀 글자 (인식기가 문장부호나 띄어쓰기를 나중에 고쳐도 같은 글로 본다)
 const norm = (s: string) => s.replace(/[\s.,!?。、，？！·…"'“”‘’]/g, "");
@@ -117,6 +123,8 @@ export default function ClaudeTranslator({ id: panelId, source, target, activeId
   const interimRef = useRef("");
   const seq = useRef(0);
   const linesRef = useRef<Line[]>([]);
+  const lastCommit = useRef<{ id: number; src: string; at: number } | null>(null);
+  const lineVer = useRef(new Map<number, number>()); // 줄을 다시 번역하면 이전 번역 결과는 버린다
   useEffect(() => {
     linesRef.current = lines;
   }, [lines]);
@@ -167,7 +175,7 @@ export default function ClaudeTranslator({ id: panelId, source, target, activeId
       // 말이 1초 동안 이어지지 않으면 한 문장으로 보고 번역한다 (듣기는 계속 켜 둔다)
       if (silenceTimer.current) clearTimeout(silenceTimer.current);
       waitCount.current = 0;
-      silenceTimer.current = setTimeout(onSilence, SILENCE_MS);
+      silenceTimer.current = setTimeout(onSilence, device.android ? SILENCE_MS_ANDROID : SILENCE_MS);
     };
     rec.onerror = (e) => {
       if (e.error === "not-allowed") setError("마이크 권한이 없습니다. 마이크를 허용한 뒤 다시 시도해 주세요.");
@@ -221,7 +229,18 @@ export default function ClaudeTranslator({ id: panelId, source, target, activeId
     setInterimBoth("");
     baseRef.current = "";
     if (!text) return;
+    const now = Date.now();
+    const last = lastCommit.current;
+    // 바로 앞 줄이 짧은 조각이고 곧바로 이어 말했으면 한 줄로 합쳐 다시 번역한다
+    if (last && now - last.at < MERGE_MS && norm(last.src).length < SHORT_CHARS && linesRef.current.some((l) => l.id === last.id)) {
+      const merged = last.src + (NO_SPACE_LANGS.has(source) ? "" : " ") + text;
+      lastCommit.current = { id: last.id, src: merged, at: now };
+      patch(last.id, { src: merged, tr: "", state: "pending" });
+      void translate(last.id, merged);
+      return;
+    }
     const id = ++seq.current;
+    lastCommit.current = { id, src: text, at: now };
     setLines((prev) => [...prev, { id, src: text, tr: "", state: "pending" }]);
     void translate(id, text);
   }
@@ -234,6 +253,9 @@ export default function ClaudeTranslator({ id: panelId, source, target, activeId
   }
 
   async function translate(id: number, text: string) {
+    const ver = (lineVer.current.get(id) ?? 0) + 1;
+    lineVer.current.set(id, ver);
+    const stale = () => lineVer.current.get(id) !== ver;
     const context = linesRef.current
       .filter((l) => l.id < id)
       .slice(-4)
@@ -262,15 +284,16 @@ export default function ClaudeTranslator({ id: panelId, source, target, activeId
           buf = buf.slice(nl + 1);
           if (msg.t === "delta" && msg.v) {
             out += msg.v;
+            if (stale()) return;
             patch(id, { tr: out });
           } else if (msg.t === "error") {
             throw new Error(msg.v);
           }
         }
       }
-      patch(id, { state: "done" });
+      if (!stale()) patch(id, { state: "done" });
     } catch (e) {
-      patch(id, { state: "error", tr: e instanceof Error ? e.message : "번역하지 못했습니다." });
+      if (!stale()) patch(id, { state: "error", tr: e instanceof Error ? e.message : "번역하지 못했습니다." });
     }
   }
 
