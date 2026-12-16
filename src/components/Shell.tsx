@@ -6,14 +6,8 @@ import { useState, useSyncExternalStore } from "react";
 import ClaudeTranslator, { DESKTOP, getDevice, getRecognition, noopSubscribe } from "./ClaudeTranslator";
 import { OUTPUT_LANGUAGES, type OutputLanguage } from "@/lib/languages";
 
-const MODES = [
-  { id: "live", label: "실시간 동시통역", desc: "말하는 중에 구절마다 바로 번역합니다" },
-  { id: "sentence", label: "문장 번역", desc: "문장이 끝날 때마다 번역합니다" },
-] as const;
-
 /** 두 사람이 마주 보고 쓰는 대화형 통역 — 왼쪽은 A 언어로 말하는 사람, 오른쪽은 B 언어로 말하는 사람 */
 export default function Shell() {
-  const [mode, setMode] = useState<(typeof MODES)[number]["id"]>("live");
   const [left, setLeft] = useState<OutputLanguage>("zh");
   const [right, setRight] = useState<OutputLanguage>("ko");
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -37,22 +31,6 @@ export default function Shell() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div role="tablist" aria-label="번역 방식" className="flex rounded-full bg-cream p-1">
-            {MODES.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                role="tab"
-                aria-selected={mode === m.id}
-                disabled={busy}
-                title={m.desc}
-                onClick={() => setMode(m.id)}
-                className={`rounded-full px-4 py-2 text-sm transition-colors disabled:cursor-not-allowed ${mode === m.id ? "bg-surface font-semibold text-ink shadow-[0_1px_4px_rgba(55,44,38,0.08)]" : "text-muted"}`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
           <label className="sr-only" htmlFor="lang-left">
             왼쪽 언어
           </label>
@@ -106,12 +84,12 @@ export default function Shell() {
         </p>
       )}
 
-      {/* 왼쪽: left 언어로 말함 → right 언어로 번역 / 오른쪽: 반대. key 로 방식 · 언어를 바꾸면 새로 시작 */}
+      {/* 왼쪽: left 언어로 말함 → right 언어로 번역 / 오른쪽: 반대. key 로 언어를 바꾸면 새로 시작 */}
       <div className="grid flex-1 gap-5 lg:min-h-0 lg:grid-cols-2">
-        <ClaudeTranslator key={`a-${mode}-${left}-${right}`} id="a" live={mode === "live"} source={left} target={right} activeId={activeId} onActive={setActiveId} />
-        <ClaudeTranslator key={`b-${mode}-${left}-${right}`} id="b" live={mode === "live"} source={right} target={left} activeId={activeId} onActive={setActiveId} />
+        <ClaudeTranslator key={`a-${left}-${right}`} id="a" source={left} target={right} activeId={activeId} onActive={setActiveId} />
+        <ClaudeTranslator key={`b-${left}-${right}`} id="b" source={right} target={left} activeId={activeId} onActive={setActiveId} />
       </div>
-      <p className="text-center text-xs text-muted">마이크는 한쪽씩 사용합니다. 한쪽에서 「말하기」를 누르면 다른 쪽은 자동으로 멈춥니다.</p>
+      <p className="text-center text-xs text-muted">한 문장을 말한 뒤 「번역하기」를 누르면 옆 칸에 번역이 나옵니다. 마이크는 한쪽씩 사용합니다.</p>
     </div>
   );
 }
