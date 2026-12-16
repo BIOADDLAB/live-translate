@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import ClaudeTranslator, { DESKTOP, getDevice, isSupported, noopSubscribe } from "./ClaudeTranslator";
 import { OUTPUT_LANGUAGES, type OutputLanguage } from "@/lib/languages";
@@ -14,6 +14,23 @@ export default function Shell({ showLogout = false }: { showLogout?: boolean }) 
   const device = useSyncExternalStore(noopSubscribe, getDevice, () => DESKTOP);
   const supported = useSyncExternalStore(noopSubscribe, isSupported, () => true);
   const busy = activeId !== null;
+
+  // 「앱으로 설치」 버튼: 크롬이 설치 가능하다고 알려 주면(beforeinstallprompt) 버튼을 보여 준다
+  type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
+  const [installEvt, setInstallEvt] = useState<InstallPrompt | null>(null);
+  useEffect(() => {
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallEvt(e as InstallPrompt);
+    };
+    const onInstalled = () => setInstallEvt(null);
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, []);
 
   const select = "h-11 rounded-full border border-line bg-surface px-4 text-[15px] text-ink disabled:opacity-50";
 
@@ -79,6 +96,22 @@ export default function Shell({ showLogout = false }: { showLogout?: boolean }) 
         </div>
       </header>
 
+      {installEvt && !device.inApp && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-cream px-5 py-3 text-sm text-ink">
+          <p className="flex-1">이 화면을 태블릿에 앱으로 설치하면 주소창 없이 전체 화면으로 쓸 수 있습니다.</p>
+          <button
+            type="button"
+            onClick={async () => {
+              await installEvt.prompt();
+              await installEvt.userChoice.catch(() => null);
+              setInstallEvt(null);
+            }}
+            className="rounded-full bg-accent px-5 py-2.5 font-semibold text-white"
+          >
+            앱으로 설치
+          </button>
+        </div>
+      )}
       {device.inApp && (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl bg-cream px-5 py-4 text-sm text-ink">
           <p className="flex-1">앱 안의 브라우저에서는 마이크가 잘 동작하지 않습니다. 기본 브라우저(Chrome · Safari)에서 열어 주세요.</p>
