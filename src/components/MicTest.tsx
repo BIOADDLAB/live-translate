@@ -60,8 +60,8 @@ export function useMicLevel(active: boolean) {
 
 export function LevelBar({ level }: { level: number }) {
   return (
-    <span className="flex h-2.5 w-28 overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800" aria-label="마이크 소리 크기">
-      <span className={`h-full transition-[width] duration-75 ${level > 0.08 ? "bg-green-500" : "bg-neutral-400"}`} style={{ width: `${Math.round(level * 100)}%` }} />
+    <span className="flex h-2.5 w-28 overflow-hidden rounded-full bg-line" aria-label="마이크 소리 크기">
+      <span className={`h-full transition-[width] duration-75 ${level > 0.08 ? "bg-accent" : "bg-line-strong"}`} style={{ width: `${Math.round(level * 100)}%` }} />
     </span>
   );
 }

@@ -1,26 +1,35 @@
 @import "tailwindcss";
 
+/* 위아르여성의원 톤: 따뜻한 베이지 바탕 + 토프 포인트 + 짙은 브라운 글자 */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #f4f1ec;
+  --surface: #fbf9f6;
+  --cream: #efe7da;
+  --line: #e6ddd3;
+  --line-strong: #cac2ba;
+  --ink: #372c26;
+  --muted: #80736a;
+  --accent: #958474;
+  --accent-deep: #7f6d5e;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-cream: var(--cream);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-deep: var(--accent-deep);
+  --font-sans: var(--font-body), "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-display: var(--font-display-face), serif;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  word-break: keep-all;
 }

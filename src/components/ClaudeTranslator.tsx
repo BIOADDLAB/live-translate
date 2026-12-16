@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { LevelBar, useMicLevel } from "./MicTest";
-import { OUTPUT_LANGUAGES, type OutputLanguage, langOf } from "@/lib/languages";
+import { type OutputLanguage, langOf } from "@/lib/languages";
 
 // 브라우저 음성 인식 (Chrome · Edge · Safari). TS 기본 타입에 없어 필요한 만큼만 적는다.
 type RecognitionResult = { isFinal: boolean; 0: { transcript: string } };
@@ -21,17 +21,17 @@ type Recognition = {
 };
 type RecognitionCtor = new () => Recognition;
 
-function getRecognition(): RecognitionCtor | null {
+export function getRecognition(): RecognitionCtor | null {
   if (typeof window === "undefined") return null;
   const w = window as unknown as { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
 // 휴대폰 · 태블릿 (아이패드는 데스크톱 UA 로 보이므로 터치 여부로 판별)
-type Device = { mobile: boolean; android: boolean; inApp: "kakao" | "other" | null };
-const DESKTOP: Device = { mobile: false, android: false, inApp: null };
+export type Device = { mobile: boolean; android: boolean; inApp: "kakao" | "other" | null };
+export const DESKTOP: Device = { mobile: false, android: false, inApp: null };
 let deviceCache: Device | null = null;
-function getDevice(): Device {
+export function getDevice(): Device {
   if (typeof navigator === "undefined") return DESKTOP;
   if (deviceCache) return deviceCache;
   const ua = navigator.userAgent;
@@ -45,16 +45,25 @@ function getDevice(): Device {
 
 type Line = { id: number; src: string; tr: string; state: "pending" | "done" | "error" };
 
-const noopSubscribe = () => () => {};
+export const noopSubscribe = () => () => {};
 
 // 동시통역(live): 말하는 중간 결과를 구절 단위로 끊어 바로 번역한다
 const PAUSE_MS = 650; // 이만큼 중간 결과가 그대로면 지금까지를 한 구절로 보낸다
 const NO_SPACE = new Set<OutputLanguage>(["ja", "zh"]); // 띄어쓰기 없는 언어
 const BOUNDARY = /[,.?!。、，？！]\s*$/;
 
-export default function ClaudeTranslator({ live = false }: { live?: boolean }) {
-  const [source, setSource] = useState<OutputLanguage>("ko");
-  const [target, setTarget] = useState<OutputLanguage>("en");
+type PanelProps = {
+  id: string;
+  live?: boolean;
+  source: OutputLanguage;
+  target: OutputLanguage;
+  /** 지금 마이크를 쓰는 패널 — 다른 패널이 시작하면 이 패널은 멈춘다 (마이크는 한 번에 하나) */
+  activeId: string | null;
+  onActive: (id: string | null) => void;
+};
+
+/** 대화 한쪽: source 로 말하면 target 으로 번역해 원문 | 번역 2열로 보여 주고 읽어 준다 */
+export default function ClaudeTranslator({ id: panelId, live = false, source, target, activeId, onActive }: PanelProps) {
   const glossary = "";
   const speak = true; // 번역은 항상 읽어 준다
   const [running, setRunning] = useState(false);
@@ -108,6 +117,11 @@ export default function ClaudeTranslator({ live = false }: { live?: boolean }) {
     },
     [],
   );
+
+  const stopRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    if (activeId !== panelId && runningRef.current) stopRef.current();
+  }, [activeId, panelId]);
 
   const patch = (id: number, p: Partial<Line>) => setLines((prev) => prev.map((l) => (l.id === id ? { ...l, ...p } : l)));
 
@@ -320,6 +334,7 @@ export default function ClaudeTranslator({ live = false }: { live?: boolean }) {
     recRef.current = rec;
     runningRef.current = true;
     setRunning(true);
+    onActive(panelId);
     rec.start();
   }
 
@@ -335,125 +350,82 @@ export default function ClaudeTranslator({ live = false }: { live?: boolean }) {
     drainSpeech(); // 남은 번역은 마저 읽어 준다
     recRef.current?.stop();
     recRef.current = null;
+    if (activeId === panelId) onActive(null);
   }
+  stopRef.current = stop;
 
-  const select = "h-11 rounded-lg border border-neutral-300 bg-transparent px-3 text-base dark:border-neutral-700";
-
+  const src = langOf(source);
+  const tgt = langOf(target);
   return (
-    <div className="flex flex-1 flex-col gap-6">
-      {device.inApp && (
-        <div role="alert" className="flex flex-col gap-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200">
-          <p>앱 안의 브라우저에서는 마이크가 잘 동작하지 않습니다. 기본 브라우저(Chrome · Safari)에서 열어 주세요.</p>
-          {device.inApp === "kakao" ? (
-            <a href={`kakaotalk://web/openExternal?url=${encodeURIComponent(typeof location === "undefined" ? "" : location.href)}`} className="self-start rounded-lg bg-amber-700 px-4 py-2 font-semibold text-white">
-              기본 브라우저로 열기
-            </a>
-          ) : (
-            <p>오른쪽 위 메뉴(⋯)에서 「다른 브라우저로 열기」를 눌러 주세요.</p>
-          )}
+    <section className="flex min-h-[60vh] flex-col overflow-hidden rounded-[22px] border border-line bg-surface lg:min-h-0">
+      <header className="flex items-center gap-4 border-b border-line px-5 py-4 sm:px-6">
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] tracking-[0.28em] text-accent uppercase">{src.en}</p>
+          <p className="mt-0.5 text-lg font-medium tracking-tight">
+            {src.label}로 말하기 <span className="text-muted">→ {tgt.label}</span>
+          </p>
         </div>
-      )}
-      {!supported && !device.inApp && (
-        <p role="alert" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200">
-          이 브라우저는 음성 인식을 지원하지 않습니다. 안드로이드는 Chrome, 아이폰은 Safari, PC는 Chrome · Edge에서 열어 주세요.
-        </p>
-      )}
-
-      <section className="flex flex-col gap-4 rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5 dark:border-neutral-800 dark:bg-neutral-900">
-        <div className="grid gap-4 sm:grid-cols-[1fr_auto_1fr_auto] sm:items-end">
-          <label className="flex flex-col gap-1.5 text-sm font-medium">
-            말하는 언어
-            <select value={source} disabled={running} onChange={(e) => setSource(e.target.value as OutputLanguage)} className={select}>
-              {OUTPUT_LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            disabled={running}
-            onClick={() => {
-              setSource(target);
-              setTarget(source);
-            }}
-            className="hidden h-11 rounded-lg px-2 text-xl text-neutral-500 disabled:opacity-40 sm:block"
-            aria-label="언어 바꾸기"
-          >
-            ⇄
-          </button>
-          <label className="flex flex-col gap-1.5 text-sm font-medium">
-            번역할 언어
-            <select value={target} disabled={running} onChange={(e) => setTarget(e.target.value as OutputLanguage)} className={select}>
-              {OUTPUT_LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            onClick={running ? stop : start}
-            disabled={!supported}
-            className={`h-14 min-w-40 rounded-xl px-6 text-lg font-bold text-white sm:h-11 sm:text-base transition-colors disabled:opacity-50 ${running ? "bg-red-600 hover:bg-red-700" : "bg-[#c96442] hover:bg-[#b5573a]"}`}
-          >
-            {running ? "번역 중지" : "번역 시작"}
-          </button>
-        </div>
-      </section>
-
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-neutral-600 dark:text-neutral-400">
-        <span className="flex items-center gap-2">
-          <span className={`size-2.5 rounded-full ${running ? "animate-pulse bg-red-500" : "bg-neutral-400"}`} aria-hidden />
-          {speaking ? "번역 읽는 중 (잠시 듣기 멈춤)" : running ? "듣는 중" : "대기"}
+        <span className="flex items-center gap-2 text-sm text-muted">
+          <span className={`size-2 rounded-full ${running ? "animate-pulse bg-accent" : "bg-line-strong"}`} aria-hidden />
+          {speaking ? "읽는 중" : running ? "듣는 중" : "대기"}
+          {running && !device.mobile && <LevelBar level={mic.level} />}
         </span>
-        {running && !device.mobile && <LevelBar level={mic.level} />}
-        {lines.length > 0 && !running && (
-          <button type="button" onClick={() => setLines([])} className="ml-auto rounded-md px-3 py-1.5 text-neutral-500">
-            화면 비우기
-          </button>
-        )}
-      </div>
+        <button
+          type="button"
+          onClick={running ? stop : start}
+          disabled={!supported}
+          className={`h-12 shrink-0 rounded-full px-6 text-[15px] font-semibold transition-colors disabled:opacity-40 ${running ? "bg-ink text-cream hover:bg-ink/85" : "bg-accent text-white hover:bg-accent-deep"}`}
+        >
+          {running ? "멈추기" : "말하기"}
+        </button>
+      </header>
 
       {(error || mic.error) && (
-        <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
+        <p role="alert" className="mx-5 mt-4 rounded-xl bg-[#f6e9e4] px-4 py-3 text-sm text-[#8a3d2b] sm:mx-6">
           {error || mic.error}
         </p>
       )}
 
-      <Transcript live={live} lines={lines} interim={interim} sourceLabel={langOf(source).label} targetLabel={langOf(target).label} />
-    </div>
+      <Transcript live={live} lines={lines} interim={interim} sourceLabel={src.label} targetLabel={tgt.label} onClear={!running && lines.length > 0 ? () => setLines([]) : undefined} />
+    </section>
   );
 }
 
-function Transcript({ live, lines, interim, sourceLabel, targetLabel }: { live: boolean; lines: Line[]; interim: string; sourceLabel: string; targetLabel: string }) {
+function Transcript({ live, lines, interim, sourceLabel, targetLabel, onClear }: { live: boolean; lines: Line[]; interim: string; sourceLabel: string; targetLabel: string; onClear?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.scrollTo({ top: ref.current.scrollHeight });
   }, [lines, interim]);
   return (
-    <section className="flex min-h-[50vh] flex-1 flex-col rounded-2xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
-      <h2 className="flex justify-between border-b border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800">
-        <span>
-          {sourceLabel} → {targetLabel}
+    <div className="flex flex-1 flex-col">
+      <div className="grid grid-cols-2 gap-4 border-b border-line px-5 py-2.5 text-xs tracking-wide text-muted sm:px-6">
+        <span>원문 · {sourceLabel}</span>
+        <span className="flex justify-between">
+          번역 · {targetLabel}
+          {onClear && (
+            <button type="button" onClick={onClear} className="text-muted underline-offset-2 hover:underline">
+              비우기
+            </button>
+          )}
         </span>
-      </h2>
-      <div ref={ref} className="h-0 min-h-full flex-1 space-y-5 overflow-y-auto px-5 py-5" aria-live="polite">
-        {lines.length === 0 && !interim && <p className="text-sm text-neutral-400">{live ? "「번역 시작」을 누르고 말씀하세요. 말하는 중에 구절마다 바로 번역됩니다." : "「번역 시작」을 누르고 말씀하세요. 문장이 끝날 때마다 번역됩니다."}</p>}
+      </div>
+      <div ref={ref} className="h-0 min-h-[320px] flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6" aria-live="polite">
+        {lines.length === 0 && !interim && (
+          <p className="text-sm leading-relaxed text-muted">{live ? "「말하기」를 누르고 말씀하세요. 말하는 중에 구절마다 바로 번역됩니다." : "「말하기」를 누르고 말씀하세요. 문장이 끝날 때마다 번역됩니다."}</p>
+        )}
         {lines.map((l) => (
-          <div key={l.id} className="grid gap-1 md:grid-cols-2 md:gap-6">
-            <p className="text-lg leading-relaxed text-neutral-500 dark:text-neutral-400">{l.src}</p>
-            <p
-              className={`text-2xl leading-snug font-semibold ${l.state === "error" ? "text-red-600" : ""} ${l.state === "pending" && !l.tr ? "text-neutral-300" : ""}`}
-            >
-              {l.tr || "번역 중…"}
-            </p>
+          <div key={l.id} className="grid grid-cols-2 gap-4">
+            <p className="text-base leading-relaxed text-muted">{l.src}</p>
+            <p className={`text-xl leading-snug font-medium ${l.state === "error" ? "text-[#a3442e]" : ""} ${l.state === "pending" && !l.tr ? "text-line-strong" : ""}`}>{l.tr || "번역 중…"}</p>
           </div>
         ))}
-        {interim && <p className="text-lg leading-relaxed text-neutral-400 italic">{interim}…</p>}
+        {interim && (
+          <div className="grid grid-cols-2 gap-4">
+            <p className="text-base leading-relaxed text-muted/70 italic">{interim}…</p>
+            <span />
+          </div>
+        )}
       </div>
-    </section>
+    </div>
   );
 }
