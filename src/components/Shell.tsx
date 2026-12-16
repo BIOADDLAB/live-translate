@@ -7,7 +7,7 @@ import ClaudeTranslator, { DESKTOP, getDevice, isSupported, noopSubscribe } from
 import { OUTPUT_LANGUAGES, type OutputLanguage } from "@/lib/languages";
 
 /** 두 사람이 마주 보고 쓰는 대화형 통역 — 왼쪽은 A 언어로 말하는 사람, 오른쪽은 B 언어로 말하는 사람 */
-export default function Shell() {
+export default function Shell({ showLogout = false }: { showLogout?: boolean }) {
   const [left, setLeft] = useState<OutputLanguage>("zh");
   const [right, setRight] = useState<OutputLanguage>("ko");
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -63,16 +63,19 @@ export default function Shell() {
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            onClick={async () => {
-              await fetch("/api/login", { method: "DELETE" });
-              location.replace("/login");
-            }}
-            className="h-11 rounded-full px-3 text-sm text-muted hover:text-ink"
-          >
-            로그아웃
-          </button>
+          {/* 로그인 기능이 켜져 있을 때만 (Vercel 환경변수 LOGIN_ID · LOGIN_PASSWORD · AUTH_SECRET) */}
+          {showLogout && (
+            <button
+              type="button"
+              onClick={async () => {
+                await fetch("/api/login", { method: "DELETE" });
+                location.replace("/login");
+              }}
+              className="h-11 rounded-full px-3 text-sm text-muted hover:text-ink"
+            >
+              로그아웃
+            </button>
+          )}
         </div>
       </header>
 
