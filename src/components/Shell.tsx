@@ -3,17 +3,17 @@
 import Image from "next/image";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-import ClaudeTranslator, { DESKTOP, getDevice, isSupported, noopSubscribe } from "./ClaudeTranslator";
+import Conversation from "./Conversation";
+import { DESKTOP, getDevice, isSupported, noopSubscribe } from "@/lib/device";
 import { OUTPUT_LANGUAGES, type OutputLanguage } from "@/lib/languages";
 
-/** 두 사람이 마주 보고 쓰는 대화형 통역 — 왼쪽은 A 언어로 말하는 사람, 오른쪽은 B 언어로 말하는 사람 */
+/** 두 사람이 쓰는 대화형 통역 (파파고 「대화」처럼 한 화면) — 위에서 두 언어를 고르고, 아래 버튼으로 말한다 */
 export default function Shell({ showLogout = false }: { showLogout?: boolean }) {
   const [left, setLeft] = useState<OutputLanguage>("zh");
   const [right, setRight] = useState<OutputLanguage>("ko");
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const device = useSyncExternalStore(noopSubscribe, getDevice, () => DESKTOP);
   const supported = useSyncExternalStore(noopSubscribe, isSupported, () => true);
-  const busy = activeId !== null;
 
   // 「앱으로 설치」 버튼: 크롬이 설치 가능하다고 알려 주면(beforeinstallprompt) 버튼을 보여 준다
   type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
@@ -35,7 +35,7 @@ export default function Shell({ showLogout = false }: { showLogout?: boolean }) 
   const select = "h-11 rounded-full border border-line bg-surface px-4 text-[15px] text-ink disabled:opacity-50";
 
   return (
-    <div className="mx-auto flex w-full max-w-[1480px] flex-1 flex-col gap-5 px-4 py-6 sm:px-8 sm:py-8 lg:h-dvh">
+    <div className="mx-auto flex h-dvh w-full max-w-[1100px] flex-col gap-4 px-4 py-4 sm:px-8 sm:py-6">
       <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
         <div className="flex items-center gap-5">
           {/* 위아르여성의원 로고 */}
@@ -130,12 +130,8 @@ export default function Shell({ showLogout = false }: { showLogout?: boolean }) 
         </p>
       )}
 
-      {/* 왼쪽: left 언어로 말함 → right 언어로 번역 / 오른쪽: 반대. key 로 언어를 바꾸면 새로 시작 */}
-      <div className="grid flex-1 gap-5 lg:min-h-0 lg:grid-cols-2">
-        <ClaudeTranslator key={`a-${left}-${right}`} id="a" source={left} target={right} activeId={activeId} onActive={setActiveId} />
-        <ClaudeTranslator key={`b-${left}-${right}`} id="b" source={right} target={left} activeId={activeId} onActive={setActiveId} />
-      </div>
-      <p className="text-center text-xs text-muted">문장이 끝날 때마다 자동으로 번역됩니다. 마이크는 한쪽씩 사용합니다.</p>
+      {/* 언어를 바꾸면 대화를 새로 시작 */}
+      <Conversation key={`${left}-${right}`} a={left} b={right} onBusy={setBusy} />
     </div>
   );
 }

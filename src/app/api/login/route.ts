@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
 
-import { SESSION_COOKIE, SESSION_DAYS, authEnabled, createSession, safeEqual } from "@/lib/session";
+import { SESSION_COOKIE, SESSION_DAYS, checkLogin, createSession } from "@/lib/session";
 
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
-  if (!authEnabled()) return NextResponse.json({ ok: true });
   const { id, password } = (await req.json().catch(() => ({}))) as { id?: string; password?: string };
-  const ok = typeof id === "string" && typeof password === "string" && safeEqual(id.trim(), process.env.LOGIN_ID!) && safeEqual(password, process.env.LOGIN_PASSWORD!);
+  const ok = typeof id === "string" && typeof password === "string" && (await checkLogin(id.trim(), password));
   if (!ok) {
     await new Promise((r) => setTimeout(r, 600)); // 무작위 대입을 늦춘다
     return NextResponse.json({ error: "아이디 또는 비밀번호가 맞지 않습니다." }, { status: 401 });

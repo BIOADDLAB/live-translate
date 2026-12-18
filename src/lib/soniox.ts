@@ -12,8 +12,8 @@ const MODEL = "stt-rt-v6";
 export type SttHandlers = {
   /** 이번 문장에서 확정된 글 + 아직 바뀔 수 있는 글 */
   onText: (finalText: string, pendingText: string) => void;
-  /** Soniox 가 문장이 끝났다고 판단 (확정된 문장 전체) */
-  onSentence: (text: string) => void;
+  /** Soniox 가 문장이 끝났다고 판단 (확정된 문장 전체, 언어 자동 감지를 켰으면 그 문장의 언어) */
+  onSentence: (text: string, lang?: string) => void;
   /** 소리 크기 0~1 */
   onLevel?: (level: number) => void;
   onError: (message: string) => void;
@@ -59,12 +59,29 @@ export class SonioxStream {
   private node: AudioWorkletNode | null = null;
   private ping: ReturnType<typeof setInterval> | null = null;
   private finalText = "";
+  private langCount = new Map<string, number>(); // 이번 문장에서 확정된 글자의 언어별 수
   private closed = false;
+  private languages: string[];
 
+  /** language 가 배열(2개 이상)이면 그 언어들 중에서 문장마다 언어를 자동으로 알아낸다 */
   constructor(
-    private language: string,
+    language: string | string[],
     private h: SttHandlers,
-  ) {}
+  ) {
+    this.languages = Array.isArray(language) ? language : [language];
+  }
+
+  private sentenceLang() {
+    let best: string | undefined;
+    let max = 0;
+    for (const [l, n] of this.langCount) {
+      if (n > max) {
+        best = l;
+        max = n;
+      }
+    }
+    return best;
+  }
 
   /** 버튼을 누른 순간에 불러야 한다 (아이폰은 사용자 동작 안에서만 오디오를 켤 수 있음) */
   async start() {
@@ -104,8 +121,10 @@ export class SonioxStream {
             audio_format: "pcm_s16le",
             sample_rate: ctx.sampleRate,
             num_channels: 1,
-            language_hints: [this.language],
+            language_hints: this.languages,
             language_hints_strict: true,
+            // 두 언어 이상이면 토큰마다 언어를 알려 준다 (한국어 ↔ 중국어 자동 전환)
+            enable_language_identification: this.languages.length > 1,
             enable_endpoint_detection: true,
             max_endpoint_delay_ms: 1000,
           }),
@@ -123,7 +142,7 @@ export class SonioxStream {
       ws.onmessage = (e) => {
         if (typeof e.data !== "string") return;
         const msg = JSON.parse(e.data) as {
-          tokens?: { text: string; is_final: boolean }[];
+          tokens?: { text: string; is_final: boolean; language?: string }[];
           finished?: boolean;
           error_code?: number;
           error_type?: string;
@@ -138,11 +157,16 @@ export class SonioxStream {
         for (const t of msg.tokens ?? []) {
           if (t.text === "<end>" || t.text === "<fin>") {
             const s = this.finalText.trim();
+            const lang = this.sentenceLang();
             this.finalText = "";
-            if (s) this.h.onSentence(s);
+            this.langCount.clear();
+            if (s) this.h.onSentence(s, lang);
             continue;
           }
-          if (t.is_final) this.finalText += t.text;
+          if (t.is_final) {
+            this.finalText += t.text;
+            if (t.language) this.langCount.set(t.language, (this.langCount.get(t.language) ?? 0) + t.text.trim().length);
+          }
           else pending += t.text;
         }
         this.h.onText(this.finalText.trim(), pending.trim());
@@ -204,8 +228,10 @@ export class SonioxStream {
     this.ctx = null;
     // 끝나기 전에 확정된 글이 남아 있으면 문장으로 넘긴다
     const rest = this.finalText.trim();
+    const lang = this.sentenceLang();
     this.finalText = "";
-    if (rest) this.h.onSentence(rest);
+    this.langCount.clear();
+    if (rest) this.h.onSentence(rest, lang);
     this.h.onClose();
   }
 }
